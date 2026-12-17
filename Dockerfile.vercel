@@ -1,0 +1,22 @@
+# Vercel container build for Aegis (Rust Axum API + static dashboard).
+# Vercel detects Dockerfile.vercel at the repo root and routes all traffic to it.
+
+FROM rust:1-bookworm AS build
+WORKDIR /app
+COPY rust/Cargo.toml rust/Cargo.lock ./rust/
+COPY rust/src ./rust/src
+RUN cd rust && cargo build --release --locked
+
+FROM debian:bookworm-slim AS runtime
+WORKDIR /app
+COPY --from=build /app/rust/target/release/aegis-api /usr/local/bin/aegis-api
+COPY rust/static ./rust/static
+COPY models/fraud_model.json ./models/fraud_model.json
+
+# Vercel routes traffic to $PORT (80 by default for containers).
+# The container file system is read-only outside /tmp, so keep SQLite in /tmp.
+ENV PORT=80
+ENV DB_PATH=/tmp/aegis.db
+EXPOSE 80
+
+CMD ["aegis-api"]
