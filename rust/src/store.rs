@@ -111,8 +111,9 @@ impl Persistence {
         })
     }
 
-    /// Isolated Postgres schema for tests. Requires `DATABASE_URL`; tests run
-    /// one at a time and never touch the public schema.
+    /// Isolated Postgres schema for tests. Requires `TEST_DATABASE_URL` (a
+    /// separate test database or Neon branch); tests run one at a time and
+    /// refuse to use the production database.
     #[cfg(test)]
     pub async fn in_memory() -> Result<Self, String> {
         use std::sync::LazyLock;
@@ -386,20 +387,43 @@ impl Persistence {
 const TEST_SCHEMA: &str = "aegis_test";
 
 #[cfg(test)]
+fn connection_target(database_url: &str) -> Option<(String, u16, String)> {
+    let rest = database_url
+        .trim()
+        .strip_prefix("postgres://")
+        .or_else(|| database_url.trim().strip_prefix("postgresql://"))?;
+    let (authority, rest) = rest.split_once('/')?;
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let (host, port) = match host_port.rsplit_once(':') {
+        Some((host, port)) => (host.to_string(), port.parse::<u16>().ok()),
+        None => (host_port.to_string(), None),
+    };
+    let database = rest.split(['?', '/']).next().unwrap_or("").to_string();
+    Some((host.to_ascii_lowercase(), port.unwrap_or(5432), database))
+}
+
+#[cfg(test)]
 fn test_database_url() -> Result<String, String> {
-    // Use the direct (unpooled) endpoint when Neon provides one: the pooled
-    // endpoint rejects the `search_path` startup option used to isolate tests.
-    for name in ["DATABASE_URL_UNPOOLED", "DATABASE_URL"] {
-        if let Ok(value) = std::env::var(name) {
-            if !value.trim().is_empty() {
-                return Ok(value);
+    let test_url = std::env::var("TEST_DATABASE_URL")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| {
+            "TEST_DATABASE_URL must be set to a separate test database or Neon branch (do not use DATABASE_URL)"
+                .to_string()
+        })?;
+    let test_target = connection_target(&test_url);
+    for name in ["DATABASE_URL", "DATABASE_URL_UNPOOLED"] {
+        if let Ok(production_url) = std::env::var(name) {
+            let same_target = test_target.is_some()
+                && connection_target(&production_url) == test_target;
+            if production_url.trim() == test_url.trim() || same_target {
+                return Err(format!(
+                    "TEST_DATABASE_URL points at the production database in {name}. Use a separate test database or Neon branch."
+                ));
             }
         }
     }
-    Err(
-        "DATABASE_URL must be set to run the store tests (pull it with `vercel env pull`, or use a local Postgres)"
-            .to_string(),
-    )
+    Ok(test_url)
 }
 
 #[cfg(test)]
@@ -408,7 +432,7 @@ async fn test_pool(database_url: &str) -> Result<PgPool, String> {
 
     let options = database_url
         .parse::<PgConnectOptions>()
-        .map_err(|error| format!("invalid DATABASE_URL for tests: {error}"))?
+        .map_err(|error| format!("invalid TEST_DATABASE_URL: {error}"))?
         .options([("search_path", TEST_SCHEMA)]);
     PgPoolOptions::new()
         .max_connections(2)

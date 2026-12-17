@@ -1,6 +1,6 @@
 # Aegis — stateful fintech fraud detection with Python and Rust
 
-Aegis scores a payment, explains the decision, and remembers what happened next. Python trains a small non-linear neural network on synthetic data or on Kaggle's **IEEE-CIS Fraud Detection** dataset, and exports it as JSON with a parity fixture. Rust loads that JSON, validates each transaction, keeps a sliding velocity window per account, persists every score in SQLite, streams new decisions to the browser, and serves the Aegis Risk OS dashboard.
+Aegis scores a payment, explains the decision, and remembers what happened next. Python trains a small non-linear neural network on synthetic data or on Kaggle's **IEEE-CIS Fraud Detection** dataset, and exports it as JSON with a parity fixture. Rust loads that JSON, validates each transaction, keeps a sliding velocity window per account, persists every score in PostgreSQL (Neon on Vercel) through `DATABASE_URL`, streams new decisions to the browser, and serves the Aegis Risk OS dashboard.
 
 > **Demo only.** The default artifacts are trained on synthetic data. The IEEE-CIS adapter lets you train on real, anonymised transactions, but this is still not a production fraud system.
 
@@ -25,7 +25,7 @@ Aegis scores a payment, explains the decision, and remembers what happened next.
 - Exports the scaler, network weights, thresholds, metrics, and a cross-language parity fixture to `models/fraud_model.json` and `models/parity_cases.json`.
 - Scores in Rust with the same formulas. Every prediction returns the risk score, a three-way decision, and the top four factors as **exact Shapley values of the log-odds** (computed over all 2¹⁴ feature coalitions) with the training mean as the baseline.
 - Tracks `tx_count_24h`, `failed_attempts_24h`, and `avg_amount_30d` in an in-memory sliding window per `account_id`, and fills them automatically when callers omit them or set `live_window: true`.
-- Persists every scored transaction, its factors, latency, and the analyst disposition (`PENDING`, `APPROVED_BY_ANALYST`, `CONFIRMED_FRAUD`) in `data/aegis.db` with SQLite.
+- Persists every scored transaction, its factors, latency, and the analyst disposition (`PENDING`, `APPROVED_BY_ANALYST`, `CONFIRMED_FRAUD`) in PostgreSQL (Neon on Vercel, or any Postgres server).
 - Streams new decisions in real time with Server-Sent Events (`GET /api/stream`) and replays realistic legitimate and attack traffic with `POST /api/simulate`.
 - Serves the Aegis Risk OS console: decision queue from stored history, case inspector with analyst actions, scoring drawer with a live-window toggle, feedback KPIs, model health, live stream toggle with throughput and p95 latency, and a recent-decision feed.
 
@@ -36,7 +36,7 @@ Raw transaction JSON ──► Rust API (axum)
                              │
                              ├─► validate + window enrichment (per account_id)
                              ├─► 14 features ──► tanh MLP ──► probability + exact Shapley factors
-                             ├─► SQLite (data/aegis.db): scores, factors, latency, disposition
+                             ├─► PostgreSQL (DATABASE_URL): scores, factors, latency, disposition
                              ├─► in-memory sliding window: 24h counts, failed attempts, 30d average
                              ├─► broadcast channel ──► GET /api/stream (Server-Sent Events)
                              └─► simulator ──► POST /api/simulate (start / stop / burst)
@@ -57,13 +57,18 @@ The Rust model loader checks `feature_names`, the network shape, and the `tanh` 
 
 ## Quick start
 
-Requirements: Python 3.11 or newer, Rust 1.75 or newer (with Cargo), a C compiler (for bundled SQLite), and `make`. The project was tested with Python 3.12 and Rust 1.100.
+Requirements: Python 3.11 or newer, Rust 1.75 or newer (with Cargo), a PostgreSQL database (Neon, or a local Postgres server), and `make`. The project was tested with Python 3.12 and Rust 1.100.
+
+Aegis stores data in PostgreSQL. Set `DATABASE_URL` to the connection URL before `make dev`:
 
 ```bash
 make setup         # create .venv and install Python packages
 make train         # train the model (uses data/ieee_cis when present, else synthetic data)
+export DATABASE_URL="postgresql://user:password@host/dbname?sslmode=require"
 make dev           # start the Aegis API and dashboard on http://localhost:3000
 ```
+
+The Vercel project has a Neon database attached, and Vercel sets `DATABASE_URL` for deployments. To get a connection URL locally, copy it from the Neon dashboard, or run `vercel env pull .env.local --environment=production` and source that file. Use a development branch from Neon if you do not want local writes in the production database. For a local Postgres server, use its connection URL instead.
 
 To train on real data, download the Kaggle competition files first (this needs the Kaggle CLI and a Kaggle API token):
 
@@ -72,7 +77,7 @@ make download-data # unzip train_transaction.csv and train_identity.csv into dat
 make train-real    # train on IEEE-CIS with a chronological 70/15/15 split
 ```
 
-Open <http://localhost:3000>. On the first page load with an empty database, the console sends the four sample cases to the API to fill the queue. Scores, analyst dispositions, and counters are stored in `data/aegis.db` and survive restarts. To start fresh, stop the service and delete `data/aegis.db*`.
+Open <http://localhost:3000>. On the first page load with an empty database, the console sends the four sample cases to the API to fill the queue. Scores, analyst dispositions, and counters are stored in PostgreSQL and survive restarts. To start fresh, connect to the database and run `TRUNCATE TABLE transactions;`.
 
 If Rust is installed with rustup but is not on your `PATH`, the Makefile adds `$HOME/.cargo/bin` for its own commands. To use another port, run `PORT=8080 make dev`.
 
@@ -83,13 +88,14 @@ Other commands:
 | `make download-data` | Download and unzip the IEEE-CIS CSVs into `data/ieee_cis/` (needs the Kaggle CLI) |
 | `make train` | Train with `--dataset auto`: IEEE-CIS when `data/ieee_cis/train_transaction.csv` exists, else synthetic data |
 | `make train-real` | Train on IEEE-CIS in `data/ieee_cis/` with a chronological split |
-| `make test` | Run both Python tests and Rust tests |
+| `make test` | Run both Python tests and Rust tests; Rust tests need `TEST_DATABASE_URL` |
+| `make test-python` | Run only the Python tests (no database needed) |
 | `make build` | Build the optimized binary at `rust/target/release/aegis-api` |
-| `make clean` | Remove build output and caches (keeps the local database) |
+| `make clean` | Remove build output and caches (keeps database data) |
 
 `python -m fraudlab.train` accepts `--dataset auto|ieee-cis|synthetic` (default `auto`), `--data-dir` (default `data/ieee_cis`), `--max-rows` (optional chronological row cap for IEEE-CIS), and `--dataset-out` (CSV output path for synthetic data). The exported artifact records `dataset_source` as `ieee-cis` or `synthetic`.
 
-The server uses optional environment variables or flags: `PORT` (`--port`, default `3000`), `MODEL_PATH` (`--model`), `STATIC_DIR` (`--static-dir`), and `DB_PATH` (`--db`, default `data/aegis.db`). Run `rust/target/release/aegis-api --help` for the flags.
+The server requires `DATABASE_URL` (a Postgres connection URL); `--db <URL>` overrides it. Optional variables and flags are `PORT` (`--port`, default `3000`), `MODEL_PATH` (`--model`), and `STATIC_DIR` (`--static-dir`). `make dev` stops with an error when `DATABASE_URL` is not set. Run `rust/target/release/aegis-api --help` for the flags.
 
 In the console:
 
@@ -270,12 +276,12 @@ The map is in memory and resets when the service restarts. Entries older than 30
 
 ## Persistence and analyst feedback
 
-`rust/src/store.rs` uses `rusqlite` with bundled SQLite. The database is created at `data/aegis.db` (gitignored) with WAL mode.
+`rust/src/store.rs` uses `sqlx` with PostgreSQL through `DATABASE_URL`. On startup the server connects to Postgres and creates the `transactions` table and its indexes if they do not exist. On Vercel, the database is Neon from the Vercel Marketplace. Locally, it can be Neon or any Postgres server.
 
 - Table `transactions`: primary key `transaction_id`, plus `account_id`, `customer`, `merchant`, `amount`, `decision`, `status`, `risk_score`, `scored_at_unix_ms`, `resolved_at_unix_ms`, `transaction_json`, and `response_json`. Indexed by scored time, decision, and status.
 - Saving a score uses an upsert: the same `transaction_id` is replaced and its status returns to `PENDING`.
 - Analyst resolutions update `status`, `resolved_at_unix_ms`, and the stored response JSON.
-- `/api/stats` aggregates counters and feedback KPIs directly from SQLite, so they survive restarts.
+- `/api/stats` aggregates counters and feedback KPIs directly from PostgreSQL, so they survive restarts and container replacement on Vercel.
 - `/api/transactions` supports filtering by decision and status plus `limit` / `offset` pagination.
 
 The dashboard reads the newest 50 stored records for the queue. Cases marked `APPROVED_BY_ANALYST` or `CONFIRMED_FRAUD` show a small status mark in the queue and a disposition banner in the inspector.
@@ -401,7 +407,6 @@ These scores are about 10 ms per call with exact Shapley attributions on the dev
 ├── README.md
 ├── requirements.txt
 ├── data/
-│   ├── aegis.db                    # local SQLite database (ignored by git)
 │   ├── transactions.csv            # generated by `make train` (ignored by git)
 │   └── ieee_cis/                   # Kaggle CSVs from `make download-data` (ignored by git)
 ├── models/
@@ -428,7 +433,7 @@ These scores are about 10 ms per call with exact Shapley attributions on the dev
     │   ├── features.rs             # validation, window enrichment + feature vector
     │   ├── model.rs                # MLP validation, scoring, exact Shapley factors
     │   ├── simulator.rs            # deterministic legit + attack traffic
-    │   ├── store.rs                # SQLite persistence, history, feedback stats
+    │   ├── store.rs                # Postgres persistence, history, feedback stats
     │   └── window.rs               # per-account sliding velocity window
     └── static/
         ├── index.html
@@ -449,8 +454,21 @@ These scores are about 10 ms per call with exact Shapley attributions on the dev
 make test
 ```
 
+The Rust tests need a PostgreSQL test database that is separate from production. Set `TEST_DATABASE_URL` to the direct (unpooled) connection URL of a separate database or Neon branch:
+
+```bash
+export TEST_DATABASE_URL="postgresql://user:password@host/aegis_test?sslmode=require"
+make test
+```
+
+- **Neon branch:** create a branch from `main` in the Neon console and copy its direct connection string.
+- **Separate Neon database:** the project has an `aegis_test` database in the same Neon project. Use the unpooled URL and change the database name to `aegis_test`.
+- **Local Postgres:** run `createdb aegis_test` and use that database URL.
+
+Inside that database, the tests use the schema `aegis_test`, clear the `transactions` table before each test, and run one at a time. They do not start when `TEST_DATABASE_URL` is missing or points at the same host and database as `DATABASE_URL` / `DATABASE_URL_UNPOOLED`. Do not point `TEST_DATABASE_URL` at the production database. Python tests do not need a database; run them alone with `make test-python`.
+
 - **Python (14 tests):** feature order and formulas, clipping, reproducible data generation, label counts, MLP training/export, exact Shapley sum property, non-linear interaction behaviour, reference scoring, fixture parity, IEEE-CIS column mapping, causal rolling velocity, zero target leakage on `merchant_risk_score`, IEEE-CIS training with a chronological split and Rust-compatible artifact, and `auto` fallback to synthetic data.
-- **Rust (38 tests):** feature calculations and clipping, input validation, account IDs, manual vs live window resolution, model contract checks, two-layer network math, exact Shapley values (closed form + sum to logit gap), factor ordering, sample-case validity, sliding window counts and pruning, SQLite persistence across reopen, history filters/pagination, analyst resolution and feedback KPIs, router-level tests for scoring, stateful velocity accumulation, manual overrides, simulator burst and background start/stop, SSE headers, and `404` handling for missing static assets.
+- **Rust (38 tests):** feature calculations and clipping, input validation, account IDs, manual vs live window resolution, model contract checks, two-layer network math, exact Shapley values (closed form + sum to logit gap), factor ordering, sample-case validity, sliding window counts and pruning, PostgreSQL persistence across a reconnect (against `TEST_DATABASE_URL`), history filters/pagination, analyst resolution and feedback KPIs, router-level tests for scoring, stateful velocity accumulation, manual overrides, simulator burst and background start/stop, SSE headers, and `404` handling for missing static assets.
 
 ### Cross-language parity
 
@@ -466,7 +484,7 @@ The parity fixture is regenerated by `make train`. If you retrain with different
 - **Data source matters.** The default metrics are high because the synthetic patterns are generated, not discovered in real fraud. IEEE-CIS results are more realistic, but the adapter's country mapping and causal features are approximations, and the dataset is anonymised. Do not quote either result as production performance.
 - **Small demonstration model.** The 16-unit MLP is compact and easy to export with exact attributions, but it is not tuned for production accuracy. Exact Shapley enumeration costs about 10 ms per prediction; a production system would use a faster TreeSHAP-style method or sample coalitions.
 - **In-memory velocity window.** Windows reset on restart. A production feature store or streaming aggregator would persist them with point-in-time correctness and handle late events.
-- **Local single-node storage.** SQLite with a mutex connection suits a demo. Real use needs concurrent writers, migrations, backups, retention rules, access control, and an audit log.
+- **Single database.** Aegis stores data in PostgreSQL (Neon on Vercel) through a connection pool. Local runs need a reachable `DATABASE_URL`. Real use still needs schema migrations, backups, retention rules, access control, and an audit log.
 - **Thresholds depend on costs.** The 55% and 97% precision targets are choices for this demo. Real limits should come from fraud losses, review capacity, and customer friction.
 - **Feedback is a demo loop.** Resolutions update live KPIs, but they do not retrain or recalibrate the model. A closed loop would export labelled outcomes as training data and monitor drift.
 - **Simulator is deterministic.** It is good for demos and tests, not for load testing or realistic traffic modelling.

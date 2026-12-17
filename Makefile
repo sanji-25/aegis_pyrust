@@ -14,9 +14,10 @@ help:
 	  '  make download-data  Download and unzip IEEE-CIS CSVs into data/ieee_cis (needs Kaggle CLI)' \
 	  '  make train          Train the MLP (uses data/ieee_cis when present, else synthetic data)' \
 	  '  make train-real     Train on Kaggle IEEE-CIS data in data/ieee_cis (chronological split)' \
-	  '  make dev            Run the Aegis API and dashboard on port 3000' \
+	  '  make dev            Run the Aegis API and dashboard on port 3000 (needs DATABASE_URL)' \
 	  '  make build          Build the release Rust binary (rust/target/release/aegis-api)' \
-	  '  make test           Run the Python and Rust tests' \
+	  '  make test           Run the Python and Rust tests (Rust tests need TEST_DATABASE_URL)' \
+	  '  make test-python    Run only the Python tests (no database needed)' \
 	  '  make clean          Remove build output and caches'
 
 setup:
@@ -65,7 +66,11 @@ train-real:
 	$(PYTHON) -m fraudlab.train --dataset ieee-cis --data-dir data/ieee_cis --output models/fraud_model.json
 
 dev:
-	cd rust && PORT=$${PORT:-3000} $(CARGO_ENV) $(CARGO) run --release
+	@if [ -z "$$DATABASE_URL" ]; then \
+	  echo "DATABASE_URL is not set. Export the Postgres connection URL (for example from Neon) before make dev."; \
+	  exit 1; \
+	fi
+	cd rust && PORT=$${PORT:-3000} DATABASE_URL="$$DATABASE_URL" $(CARGO_ENV) $(CARGO) run --release
 
 build:
 	cd rust && $(CARGO_ENV) $(CARGO) build --release
@@ -74,7 +79,15 @@ test-python:
 	$(PYTHON) -m pytest python/tests -q
 
 test-rust:
-	cd rust && $(CARGO_ENV) $(CARGO) test
+	@if [ -z "$$TEST_DATABASE_URL" ]; then \
+	  echo "TEST_DATABASE_URL is not set. Point it at a separate test database or Neon branch (do not use DATABASE_URL)."; \
+	  exit 1; \
+	fi
+	@if [ "$$TEST_DATABASE_URL" = "$$DATABASE_URL" ] || [ "$$TEST_DATABASE_URL" = "$$DATABASE_URL_UNPOOLED" ]; then \
+	  echo "TEST_DATABASE_URL must not equal DATABASE_URL. Use a separate test database or Neon branch."; \
+	  exit 1; \
+	fi
+	cd rust && TEST_DATABASE_URL="$$TEST_DATABASE_URL" $(CARGO_ENV) $(CARGO) test
 
 test: test-python test-rust
 
