@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Rust
+rust/target/
+
+# Generated data, Kaggle downloads, local database and previews
+data/*
+!data/.gitkeep
+preview-*.png
+*.log
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

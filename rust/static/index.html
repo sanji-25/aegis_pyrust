@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Aegis Risk OS — a stateful, explainable fintech transaction risk console built with Python and Rust.">
+  <meta name="theme-color" content="#080a0f">
+  <title>Aegis — Transaction risk</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%236E78FF'/%3E%3Cpath d='M16 5.5 25 9v6.4c0 5.2-3.6 9.5-9 11.1-5.4-1.6-9-5.9-9-11.1V9l9-3.5Z' fill='none' stroke='white' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='m11.8 16.1 2.9 2.9 5.5-6' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preload" href="/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/geist-mono-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles/base.css">
+  <link rel="stylesheet" href="/styles/dashboard.css">
+  <link rel="stylesheet" href="/styles/drawer.css">
+  <link rel="stylesheet" href="/styles/responsive.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <div class="app">
+    <aside class="sidebar" aria-label="Aegis workspace">
+      <div class="sidebar-top">
+        <a class="brand" href="#overview" aria-label="Aegis overview">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M12 3.2 19.2 6v4.9c0 4-2.8 7.3-7.2 8.7-4.4-1.4-7.2-4.7-7.2-8.7V6L12 3.2Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="m8.8 12.2 2.2 2.2 4.2-4.7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          <span class="brand-copy"><span class="brand-name">Aegis</span><span class="brand-tag">Risk OS</span></span>
+        </a>
+
+        <div class="workspace" role="group" aria-label="Current workspace">
+          <span class="workspace-mark" aria-hidden="true">AG</span>
+          <div class="workspace-copy"><strong>Aegis Sandbox</strong><span>Risk operations workspace</span></div>
+          <span class="env-tag">Demo</span>
+        </div>
+
+        <nav class="nav" aria-label="Console sections">
+          <p class="nav-label">Monitor</p>
+          <a class="nav-item is-active" href="#overview" data-nav="overview" aria-current="location">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2.3" y="2.3" width="4.6" height="4.6" rx="1.2" stroke="currentColor" stroke-width="1.4"/><rect x="9.1" y="2.3" width="4.6" height="4.6" rx="1.2" stroke="currentColor" stroke-width="1.4"/><rect x="2.3" y="9.1" width="4.6" height="4.6" rx="1.2" stroke="currentColor" stroke-width="1.4"/><rect x="9.1" y="9.1" width="4.6" height="4.6" rx="1.2" stroke="currentColor" stroke-width="1.4"/></svg>
+            <span>Overview</span>
+          </a>
+          <a class="nav-item" href="#queue-section" data-nav="queue-section">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 4.3h11M2.5 8h11M2.5 11.7h6.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            <span>Decision queue</span>
+            <span class="nav-count" id="nav-queue-count">0</span>
+          </a>
+          <a class="nav-item" href="#model-section" data-nav="model-section">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 5h11M2.5 11h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="5.7" cy="5" r="1.7" fill="var(--sidebar-bg)" stroke="currentColor" stroke-width="1.4"/><circle cx="10.3" cy="11" r="1.7" fill="var(--sidebar-bg)" stroke="currentColor" stroke-width="1.4"/></svg>
+            <span>Model health</span>
+          </a>
+          <a class="nav-item" href="#activity-section" data-nav="activity-section">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 8.4h2.5l1.3-4 2.3 7.4 1.6-4.6 1 1.2H14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Activity</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="sidebar-bottom">
+        <div class="engine-card">
+          <div class="engine-card-head">
+            <span class="status-light" id="sidebar-status-dot" data-state="loading" aria-hidden="true"></span>
+            <strong id="sidebar-status-text">Connecting</strong>
+          </div>
+          <p id="sidebar-status-sub">Checking scoring API</p>
+          <div class="engine-card-meta"><span id="sidebar-model">Model —</span><span>USD</span></div>
+        </div>
+        <p class="sidebar-fineprint">Synthetic data · Local demo build</p>
+      </div>
+    </aside>
+
+    <div class="app-frame">
+      <header class="topbar">
+        <div class="topbar-left">
+          <a class="topbar-brand" href="#overview" aria-label="Aegis overview">
+            <span class="topbar-brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none"><path d="M12 3.2 19.2 6v4.9c0 4-2.8 7.3-7.2 8.7-4.4-1.4-7.2-4.7-7.2-8.7V6L12 3.2Z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="m8.8 12.2 2.2 2.2 4.2-4.7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <span>Aegis</span>
+          </a>
+          <nav class="crumbs" aria-label="Breadcrumb">
+            <span>Workspace</span>
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m6.2 3.8 4.2 4.2-4.2 4.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="crumb-current">Overview</span>
+          </nav>
+        </div>
+        <div class="topbar-right">
+          <div class="engine-pill" id="engine-pill" data-state="loading" role="status">
+            <span class="status-light" aria-hidden="true"></span>
+            <span id="engine-pill-text">Connecting</span>
+          </div>
+          <span class="clock" id="topbar-clock">--:--:-- UTC</span>
+          <button class="btn btn-primary btn-sm" id="open-drawer-btn" type="button" disabled>
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            <span>Score transaction</span>
+            <kbd>N</kbd>
+          </button>
+        </div>
+      </header>
+
+      <main class="content" id="main-content">
+        <section class="page-head" id="overview">
+          <div class="page-head-copy">
+            <p class="eyebrow"><span class="eyebrow-dash" aria-hidden="true"></span>Overview</p>
+            <h1>Transaction risk</h1>
+            <p class="page-sub">Stateful decisions from the Aegis scoring engine. Pick a case to see the reasoning behind its score and record an analyst disposition.</p>
+          </div>
+          <div class="page-actions">
+            <span class="data-chip"><span class="status-light" data-state="online" aria-hidden="true"></span>Sandbox data</span>
+            <button class="btn btn-ghost btn-sm stream-toggle" id="stream-toggle" type="button" aria-pressed="false" disabled title="Start or stop simulated traffic and stream new decisions live">
+              <span class="live-dot stream-dot" aria-hidden="true"></span>
+              <span>Live stream</span>
+            </button>
+            <span class="stream-pill" id="stream-pill" hidden role="status" aria-live="off" title="Live stream throughput and 95th percentile scoring latency">
+              <span id="stream-rate">0.0 tx/s</span>
+              <span class="stream-pill-sep" aria-hidden="true">·</span>
+              <span id="stream-latency">p95 — µs</span>
+            </span>
+            <button class="btn btn-ghost btn-sm" id="rescore-btn" type="button" disabled>
+              <svg class="btn-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13.2 8a5.2 5.2 0 1 1-1.5-3.7M13.2 3v3h-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span class="btn-label">Re-run samples</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="kpi-grid" aria-label="Risk summary">
+          <article class="kpi-card kpi-card-total">
+            <div class="kpi-top"><span class="kpi-label">Scored</span><span class="kpi-chip"><span class="live-dot" aria-hidden="true"></span>Stored</span></div>
+            <div class="kpi-value" id="kpi-total">0</div>
+            <div class="kpi-spark" id="kpi-spark" aria-hidden="true">
+              <span class="spark-bar is-empty" style="height:24%"></span><span class="spark-bar is-empty" style="height:42%"></span><span class="spark-bar is-empty" style="height:30%"></span><span class="spark-bar is-empty" style="height:56%"></span><span class="spark-bar is-empty" style="height:38%"></span><span class="spark-bar is-empty" style="height:66%"></span><span class="spark-bar is-empty" style="height:48%"></span><span class="spark-bar is-empty" style="height:72%"></span>
+            </div>
+            <div class="kpi-foot"><span>Decisions persisted</span><span class="kpi-foot-muted">Last 8</span></div>
+          </article>
+          <article class="kpi-card">
+            <div class="kpi-top"><span class="kpi-label">Approved</span><span class="kpi-icon kpi-icon-approve" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><path d="m3.6 8.2 2.8 2.8 6-6.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+            <div class="kpi-value tone-approve" id="kpi-approved">0</div>
+            <div class="kpi-bar" aria-hidden="true"><span class="kpi-fill kpi-fill-approve" id="kpi-approved-bar"></span></div>
+            <div class="kpi-foot"><span id="kpi-approved-share">No decisions yet</span></div>
+          </article>
+          <article class="kpi-card">
+            <div class="kpi-top"><span class="kpi-label">In review</span><span class="kpi-icon kpi-icon-review" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.4" stroke="currentColor" stroke-width="1.5"/><path d="M8 5.2v3.1l2 1.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+            <div class="kpi-value tone-review" id="kpi-review">0</div>
+            <div class="kpi-bar" aria-hidden="true"><span class="kpi-fill kpi-fill-review" id="kpi-review-bar"></span></div>
+            <div class="kpi-foot"><span id="kpi-review-share">No decisions yet</span></div>
+          </article>
+          <article class="kpi-card">
+            <div class="kpi-top"><span class="kpi-label">Declined</span><span class="kpi-icon kpi-icon-decline" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><path d="m4.6 4.6 6.8 6.8m0-6.8-6.8 6.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span></div>
+            <div class="kpi-value tone-decline" id="kpi-declined">0</div>
+            <div class="kpi-bar" aria-hidden="true"><span class="kpi-fill kpi-fill-decline" id="kpi-declined-bar"></span></div>
+            <div class="kpi-foot"><span id="kpi-declined-share">No decisions yet</span></div>
+          </article>
+        </section>
+
+        <section class="feedback-strip" aria-label="Analyst feedback KPIs">
+          <div class="feedback-item">
+            <span class="feedback-label">Live review precision</span>
+            <strong class="feedback-value" id="kpi-precision">—</strong>
+            <span class="feedback-detail" id="kpi-precision-sub">No analyst decisions yet</span>
+          </div>
+          <div class="feedback-item">
+            <span class="feedback-label">Analyst overrides</span>
+            <strong class="feedback-value" id="kpi-overrides">0</strong>
+            <span class="feedback-detail" id="kpi-overrides-sub">Marked legitimate after review</span>
+          </div>
+          <div class="feedback-item">
+            <span class="feedback-label">Confirmed fraud</span>
+            <strong class="feedback-value tone-decline" id="kpi-confirmed">0</strong>
+            <span class="feedback-detail">Confirmed by an analyst</span>
+          </div>
+          <div class="feedback-item">
+            <span class="feedback-label">Awaiting analyst</span>
+            <strong class="feedback-value" id="kpi-pending">0</strong>
+            <span class="feedback-detail">Pending disposition</span>
+          </div>
+        </section>
+
+        <div class="workspace-grid">
+          <div class="main-col">
+            <section class="panel queue-panel" id="queue-section" aria-labelledby="queue-title">
+              <div class="panel-head">
+                <div class="panel-title-wrap">
+                  <h2 id="queue-title">Decision queue</h2>
+                  <p class="panel-sub" id="queue-sub">Loading cases…</p>
+                </div>
+                <div class="filter-group" id="queue-filters" role="group" aria-label="Filter cases by decision"></div>
+              </div>
+              <div class="queue-table">
+                <div class="queue-head" aria-hidden="true"><span>Transaction</span><span>Merchant</span><span>Amount</span><span>Risk</span><span>Decision</span></div>
+                <div class="queue-list" id="queue-list" aria-live="polite">
+                  <div class="queue-skeleton" aria-hidden="true"><span class="sk-identity"><span class="sk sk-circle"></span><span class="sk-lines"><span class="sk sk-line sk-w70"></span><span class="sk sk-line sk-w45"></span></span></span><span class="sk-lines"><span class="sk sk-line sk-w75"></span><span class="sk sk-line sk-w50"></span></span><span class="sk sk-line sk-w70"></span><span class="sk-lines"><span class="sk sk-line sk-w45"></span><span class="sk sk-bar-line"></span></span><span class="sk sk-pill"></span></div>
+                  <div class="queue-skeleton" aria-hidden="true"><span class="sk-identity"><span class="sk sk-circle"></span><span class="sk-lines"><span class="sk sk-line sk-w60"></span><span class="sk sk-line sk-w40"></span></span></span><span class="sk-lines"><span class="sk sk-line sk-w65"></span><span class="sk sk-line sk-w45"></span></span><span class="sk sk-line sk-w60"></span><span class="sk-lines"><span class="sk sk-line sk-w45"></span><span class="sk sk-bar-line"></span></span><span class="sk sk-pill"></span></div>
+                  <div class="queue-skeleton" aria-hidden="true"><span class="sk-identity"><span class="sk sk-circle"></span><span class="sk-lines"><span class="sk sk-line sk-w80"></span><span class="sk sk-line sk-w50"></span></span></span><span class="sk-lines"><span class="sk sk-line sk-w70"></span><span class="sk sk-line sk-w55"></span></span><span class="sk sk-line sk-w65"></span><span class="sk-lines"><span class="sk sk-line sk-w45"></span><span class="sk sk-bar-line"></span></span><span class="sk sk-pill"></span></div>
+                  <div class="queue-skeleton" aria-hidden="true"><span class="sk-identity"><span class="sk sk-circle"></span><span class="sk-lines"><span class="sk sk-line sk-w55"></span><span class="sk sk-line sk-w35"></span></span></span><span class="sk-lines"><span class="sk sk-line sk-w75"></span><span class="sk sk-line sk-w50"></span></span><span class="sk sk-line sk-w60"></span><span class="sk-lines"><span class="sk sk-line sk-w45"></span><span class="sk sk-bar-line"></span></span><span class="sk sk-pill"></span></div>
+                </div>
+              </div>
+            </section>
+
+            <div class="lower-grid">
+              <section class="panel model-panel" id="model-section" aria-labelledby="model-title">
+                <div class="panel-head panel-head-tight">
+                  <div class="panel-title-wrap">
+                    <h2 id="model-title">Model health</h2>
+                    <p class="panel-sub">Held-out test set</p>
+                  </div>
+                  <span class="pill-soft" id="model-pill">v—</span>
+                </div>
+                <div class="metric-grid">
+                  <div class="metric-tile">
+                    <span class="metric-name">ROC AUC</span>
+                    <strong class="metric-value" id="metric-auc">—</strong>
+                    <span class="metric-meter" aria-hidden="true"><i class="meter-fill meter-indigo" id="meter-auc"></i></span>
+                  </div>
+                  <div class="metric-tile">
+                    <span class="metric-name">PR AUC</span>
+                    <strong class="metric-value" id="metric-pr-auc">—</strong>
+                    <span class="metric-meter" aria-hidden="true"><i class="meter-fill meter-indigo" id="meter-pr-auc"></i></span>
+                  </div>
+                  <div class="metric-tile">
+                    <span class="metric-name">Fraud recall</span>
+                    <strong class="metric-value" id="metric-recall">—</strong>
+                    <span class="metric-meter" aria-hidden="true"><i class="meter-fill meter-approve" id="meter-recall"></i></span>
+                  </div>
+                  <div class="metric-tile">
+                    <span class="metric-name">False positives</span>
+                    <strong class="metric-value" id="metric-fpr">—</strong>
+                    <span class="metric-meter" aria-hidden="true"><i class="meter-fill meter-review" id="meter-fpr"></i></span>
+                  </div>
+                </div>
+                <p class="model-note" id="performance-note">Loading model metrics…</p>
+                <div class="threshold-list">
+                  <div class="threshold-row">
+                    <span class="threshold-tone threshold-tone-review" aria-hidden="true"></span>
+                    <div class="threshold-copy"><span class="threshold-name">Review from</span><span class="threshold-detail" id="threshold-review-sub">—</span></div>
+                    <strong class="threshold-value" id="threshold-review">—</strong>
+                  </div>
+                  <div class="threshold-row">
+                    <span class="threshold-tone threshold-tone-decline" aria-hidden="true"></span>
+                    <div class="threshold-copy"><span class="threshold-name">Decline from</span><span class="threshold-detail" id="threshold-decline-sub">—</span></div>
+                    <strong class="threshold-value" id="threshold-decline">—</strong>
+                  </div>
+                </div>
+              </section>
+
+              <section class="panel activity-panel" id="activity-section" aria-labelledby="activity-title">
+                <div class="panel-head panel-head-tight">
+                  <div class="panel-title-wrap">
+                    <h2 id="activity-title">Activity</h2>
+                    <p class="panel-sub">Latest persisted decisions</p>
+                  </div>
+                  <span class="live-tag"><span class="live-dot" aria-hidden="true"></span>Live</span>
+                </div>
+                <ul class="activity-list" id="activity-list">
+                  <li class="activity-empty">Waiting for decisions…</li>
+                </ul>
+              </section>
+            </div>
+          </div>
+
+          <aside class="panel inspector" id="inspector" aria-label="Case inspector">
+            <div class="panel-head panel-head-tight inspector-head">
+              <div class="panel-title-wrap">
+                <h2>Case inspector</h2>
+                <p class="panel-sub" id="inspector-sub">Loading cases…</p>
+              </div>
+              <span class="pill-soft" id="inspector-model">v—</span>
+            </div>
+            <div class="inspector-body" id="inspector-body">
+              <div class="inspector-placeholder">
+                <div class="placeholder-orbit" aria-hidden="true"><span></span></div>
+                <strong>Preparing the queue</strong>
+                <p>Loading the protected history and scoring sample cases with the Rust engine.</p>
+              </div>
+            </div>
+          </aside>
+        </div>
+
+        <footer class="page-foot">
+          <span>Aegis Risk OS · Synthetic data demo</span>
+          <span>Not for production credit or fraud decisions</span>
+        </footer>
+      </main>
+    </div>
+  </div>
+
+  <div class="drawer-layer" id="drawer-layer" hidden>
+    <div class="scrim" id="drawer-scrim"></div>
+    <aside class="drawer" id="score-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabindex="-1">
+      <div class="drawer-head">
+        <div>
+          <p class="eyebrow"><span class="eyebrow-dash" aria-hidden="true"></span>New assessment</p>
+          <h2 id="drawer-title">Score a transaction</h2>
+          <p class="drawer-context" id="drawer-context">Edit the fields, then run the assessment.</p>
+        </div>
+        <button type="button" class="icon-btn" id="close-drawer-btn" aria-label="Close scoring panel">
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+
+      <form id="score-form" class="score-form" autocomplete="off">
+        <div class="drawer-body">
+          <section class="form-section">
+            <div class="form-section-head"><span class="section-index">01</span><h3>Transaction</h3><span class="section-hint">Amounts in USD</span></div>
+            <div class="form-grid">
+              <label class="field" for="amount">
+                <span class="field-label">Amount</span>
+                <span class="input-wrap has-prefix"><span class="input-prefix" aria-hidden="true">$</span><input id="amount" name="amount" type="number" inputmode="decimal" min="0" step="0.01" required value="82.40"></span>
+              </label>
+              <label class="field" for="channel">
+                <span class="field-label">Channel</span>
+                <select id="channel" name="channel" required>
+                  <option value="card_present">Card present</option>
+                  <option value="online" selected>Online</option>
+                  <option value="transfer">Transfer</option>
+                  <option value="atm">ATM</option>
+                </select>
+              </label>
+              <label class="field" for="hour">
+                <span class="field-label">Hour of day</span>
+                <select id="hour" name="hour" required></select>
+              </label>
+              <label class="field" for="distance_from_home_km">
+                <span class="field-label">Distance from home</span>
+                <span class="input-wrap has-suffix"><input id="distance_from_home_km" name="distance_from_home_km" type="number" inputmode="decimal" min="0" step="0.1" required value="3.1"><span class="input-suffix" aria-hidden="true">km</span></span>
+              </label>
+            </div>
+          </section>
+
+          <section class="form-section">
+            <div class="form-section-head"><span class="section-index">02</span><h3>Customer history</h3><span class="section-hint">Window state is per account</span></div>
+            <div class="form-grid">
+              <label class="field field-span-2" for="account_id">
+                <span class="field-label">Account ID</span>
+                <input id="account_id" name="account_id" type="text" maxlength="64" title="Letters, numbers, dots, dashes and underscores" value="acct_guest" autocomplete="off">
+              </label>
+              <label class="toggle-field field-span-2" for="live_window">
+                <input id="live_window" name="live_window" type="checkbox">
+                <span class="toggle" aria-hidden="true"></span>
+                <span class="toggle-copy"><strong>Use live account window</strong><small>Fill velocity, failed attempts and 30-day average from recent account activity</small></span>
+              </label>
+              <p class="live-window-hint field-span-2" id="live-window-hint" hidden>The Rust engine fills these three fields from the account's sliding window. Manual values are ignored while this is on.</p>
+              <label class="field" for="account_age_days">
+                <span class="field-label">Account age</span>
+                <span class="input-wrap has-suffix"><input id="account_age_days" name="account_age_days" type="number" inputmode="numeric" min="0" step="1" required value="620"><span class="input-suffix" aria-hidden="true">days</span></span>
+              </label>
+              <label class="field" for="avg_amount_30d">
+                <span class="field-label">Average amount (30d)</span>
+                <span class="input-wrap has-prefix"><span class="input-prefix" aria-hidden="true">$</span><input id="avg_amount_30d" name="avg_amount_30d" type="number" inputmode="decimal" min="0.01" step="0.01" required value="70.00"></span>
+              </label>
+              <label class="field" for="tx_count_24h">
+                <span class="field-label">Transactions (24h)</span>
+                <input id="tx_count_24h" name="tx_count_24h" type="number" inputmode="numeric" min="0" step="1" required value="1">
+              </label>
+              <label class="field" for="failed_attempts_24h">
+                <span class="field-label">Failed attempts (24h)</span>
+                <input id="failed_attempts_24h" name="failed_attempts_24h" type="number" inputmode="numeric" min="0" step="1" required value="0">
+              </label>
+            </div>
+          </section>
+
+          <section class="form-section">
+            <div class="form-section-head"><span class="section-index">03</span><h3>Merchant &amp; device</h3></div>
+            <div class="form-grid">
+              <label class="field" for="home_country">
+                <span class="field-label">Home country</span>
+                <input id="home_country" name="home_country" type="text" maxlength="2" pattern="[A-Za-z]{2}" title="Two-letter country code" required value="US">
+              </label>
+              <label class="field" for="merchant_country">
+                <span class="field-label">Merchant country</span>
+                <input id="merchant_country" name="merchant_country" type="text" maxlength="2" pattern="[A-Za-z]{2}" title="Two-letter country code" required value="US">
+              </label>
+              <label class="field field-span-2" for="merchant_risk_score">
+                <span class="field-label field-label-row">Merchant risk score <output id="risk-output" class="risk-output" for="merchant_risk_score">0.16</output></span>
+                <input id="merchant_risk_score" name="merchant_risk_score" type="range" min="0" max="1" step="0.01" value="0.16">
+                <span class="range-scale" aria-hidden="true"><span>Low · 0</span><span>High · 1</span></span>
+              </label>
+              <label class="toggle-field" for="new_device">
+                <input id="new_device" name="new_device" type="checkbox">
+                <span class="toggle" aria-hidden="true"></span>
+                <span class="toggle-copy"><strong>New device</strong><small>Not seen before</small></span>
+              </label>
+              <label class="toggle-field" for="new_merchant">
+                <input id="new_merchant" name="new_merchant" type="checkbox" checked>
+                <span class="toggle" aria-hidden="true"></span>
+                <span class="toggle-copy"><strong>New merchant</strong><small>First purchase here</small></span>
+              </label>
+            </div>
+          </section>
+        </div>
+
+        <div class="drawer-foot">
+          <div class="drawer-error" id="drawer-error" role="alert" hidden></div>
+          <div class="drawer-actions">
+            <button type="button" class="btn btn-ghost" id="cancel-drawer-btn">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="submit-score-btn" disabled>
+              <span class="btn-label">Run assessment</span>
+              <svg class="btn-arrow" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h9.4m0 0-3.5-3.5M12.4 8l-3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+          <p class="drawer-note">Scores and analyst dispositions persist in the local SQLite database (data/aegis.db).</p>
+        </div>
+      </form>
+    </aside>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+    <span class="toast-icon" id="toast-icon" aria-hidden="true">✓</span>
+    <div class="toast-copy"><strong id="toast-title">Assessment complete</strong><span id="toast-text"></span></div>
+  </div>
+
+  <noscript>
+    <div class="noscript">Aegis needs JavaScript to load the case queue and scoring form.</div>
+  </noscript>
+  <script src="/app.js" defer></script>
+</body>
+</html>
