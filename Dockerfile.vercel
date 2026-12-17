@@ -14,9 +14,8 @@ COPY rust/static ./rust/static
 COPY models/fraud_model.json ./models/fraud_model.json
 
 # Vercel routes traffic to $PORT (80 by default for containers).
-# The container file system is read-only outside /tmp, so keep SQLite in /tmp.
+# Data lives in Neon Postgres; DATABASE_URL is set by the Vercel project.
 ENV PORT=80
-ENV DB_PATH=/tmp/aegis.db
 EXPOSE 80
 
 CMD ["aegis-api"]

@@ -20,7 +20,7 @@ struct Config {
     addr: SocketAddr,
     model_path: PathBuf,
     static_dir: PathBuf,
-    db_path: PathBuf,
+    database_url: Option<String>,
 }
 
 fn repo_path(parts: &[&str]) -> PathBuf {
@@ -43,11 +43,6 @@ fn default_static_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("static"))
 }
 
-fn default_db_path() -> PathBuf {
-    env::var_os("DB_PATH")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| repo_path(&["data", "aegis.db"]))
-}
 
 fn config_from_args() -> Result<Config, String> {
     let mut port = match env::var("PORT") {
@@ -58,7 +53,7 @@ fn config_from_args() -> Result<Config, String> {
     };
     let mut model_path = default_model_path();
     let mut static_dir = default_static_dir();
-    let mut db_path = default_db_path();
+    let mut database_url = env::var("DATABASE_URL").ok().filter(|value| !value.trim().is_empty());
 
     let mut args = env::args().skip(1);
     while let Some(argument) = args.next() {
@@ -76,7 +71,7 @@ fn config_from_args() -> Result<Config, String> {
                 static_dir = PathBuf::from(args.next().ok_or("--static-dir requires a value")?);
             }
             "--db" => {
-                db_path = PathBuf::from(args.next().ok_or("--db requires a value")?);
+                database_url = Some(args.next().ok_or("--db requires a value")?);
             }
             "-h" | "--help" => {
                 print_help();
@@ -90,7 +85,7 @@ fn config_from_args() -> Result<Config, String> {
         addr: SocketAddr::from(([0, 0, 0, 0], port)),
         model_path,
         static_dir,
-        db_path,
+        database_url,
     })
 }
 
@@ -102,7 +97,7 @@ fn print_help() {
          \x20   --port <PORT>       Port to listen on (default: 3000, env: PORT)\n\
          \x20   --model <PATH>      Model JSON path (env: MODEL_PATH)\n\
          \x20   --static-dir <DIR>  Dashboard asset directory (env: STATIC_DIR)\n\
-         \x20   --db <PATH>         SQLite database path (default: data/aegis.db, env: DB_PATH)\n\
+         \x20   --db <URL>          Postgres connection URL (default: env DATABASE_URL)\n\
          \x20   -h, --help          Print this help"
     );
 }
@@ -151,7 +146,10 @@ async fn run() -> Result<(), String> {
         ));
     }
 
-    let store = Persistence::open(&config.db_path)?;
+    let database_url = config.database_url.as_deref().ok_or(
+        "DATABASE_URL is not set. Connect a Postgres database to the project, or pass --db <postgres url>.",
+    )?;
+    let store = Persistence::open(database_url).await?;
     let state = api::AppState::new(
         Arc::new(model),
         demo::demo_cases(),
@@ -168,7 +166,7 @@ async fn run() -> Result<(), String> {
         "Dashboard: http://localhost:{} | model: {} | database: {}",
         config.addr.port(),
         config.model_path.display(),
-        config.db_path.display()
+        "Postgres (DATABASE_URL)"
     );
 
     axum::serve(listener, app)

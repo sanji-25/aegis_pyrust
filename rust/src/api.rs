@@ -286,6 +286,7 @@ async fn stats(State(state): State<AppState>) -> Result<Json<StatsSnapshot>, Api
     let stored = state
         .store
         .stats(RECENT_LIMIT)
+        .await
         .map_err(|error| ApiError::internal(format!("could not read stats: {error}")))?;
     Ok(Json(StatsSnapshot {
         total: stored.total,
@@ -304,11 +305,11 @@ async fn score_transaction(
     let Json(input) = payload.map_err(|rejection| {
         ApiError::bad_request(format!("invalid transaction payload: {}", rejection.body_text()))
     })?;
-    Ok(Json(score_and_store(&state, input)?))
+    Ok(Json(score_and_store(&state, input).await?))
 }
 
 /// Validate, enrich from the velocity window, score, persist and broadcast.
-fn score_and_store(state: &AppState, input: TransactionInput) -> Result<ScoreResponse, ApiError> {
+async fn score_and_store(state: &AppState, input: TransactionInput) -> Result<ScoreResponse, ApiError> {
     let account_id = TransactionInput::normalise_account_id(input.account_id.as_deref());
     let now_ms = now_unix_ms();
     let snapshot = state.windows.snapshot(&account_id, now_ms);
@@ -359,6 +360,7 @@ fn score_and_store(state: &AppState, input: TransactionInput) -> Result<ScoreRes
     state
         .store
         .save_score(&transaction, &response)
+        .await
         .map_err(|error| ApiError::internal(format!("could not persist score: {error}")))?;
     let _ = state.events.send(response.clone());
     Ok(response)
@@ -417,6 +419,7 @@ async fn list_transactions(
             limit,
             offset,
         })
+        .await
         .map_err(|error| ApiError::internal(format!("could not read transactions: {error}")))?;
 
     Ok(Json(TransactionListResponse {
@@ -452,7 +455,9 @@ async fn resolve_transaction(
     match state
         .store
         .resolve(id, &status, resolved_at)
-        .map_err(|error| ApiError::internal(format!("could not resolve transaction: {error}")))?
+        .await
+        .map_err(|error| ApiError::internal(format!("could not resolve transaction: {error}")))
+        ?
     {
         Some(response) => Ok(Json(response)),
         None => Err(ApiError::not_found(format!(
@@ -532,7 +537,7 @@ async fn simulate(
                     }
                     let input = simulator::transaction_at(sequence, seed);
                     sequence += 1;
-                    if let Err(error) = score_and_store(&task_state, input) {
+                    if let Err(error) = score_and_store(&task_state, input).await {
                         tracing::warn!("simulator scoring error: {}", error.message);
                     }
                 }
@@ -571,7 +576,7 @@ async fn simulate(
             let (mut approved, mut review, mut declined) = (0u64, 0u64, 0u64);
             for offset in 0..count {
                 let input = simulator::transaction_at(start + offset, seed);
-                let response = score_and_store(&state, input)?;
+                let response = score_and_store(&state, input).await?;
                 match response.decision {
                     Decision::Approve => approved += 1,
                     Decision::Review => review += 1,
@@ -668,12 +673,12 @@ mod tests {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("static")
     }
 
-    fn test_state() -> AppState {
+    async fn test_state() -> AppState {
         let raw = std::fs::read_to_string(models_dir().join("fraud_model.json"))
             .expect("models/fraud_model.json exists (run make train)");
         let model: Model = serde_json::from_str(&raw).expect("valid model JSON");
         model.validate().expect("valid model artifact");
-        let store = Persistence::in_memory().expect("in-memory store");
+        let store = Persistence::in_memory().await.expect("test store");
         AppState::new(
             Arc::new(model),
             crate::demo::demo_cases(),
@@ -682,8 +687,8 @@ mod tests {
         )
     }
 
-    fn test_app() -> (AppState, Router) {
-        let state = test_state();
+    async fn test_app() -> (AppState, Router) {
+        let state = test_state().await;
         let app = router(state.clone());
         (state, app)
     }
@@ -761,7 +766,7 @@ mod tests {
         })
     }
 
-    fn seed_record(
+    async fn seed_record(
         state: &AppState,
         id: &str,
         decision: Decision,
@@ -814,12 +819,16 @@ mod tests {
             status: STATUS_PENDING.to_string(),
             resolved_at_unix_ms: None,
         };
-        state.store.save_score(&transaction, &response).expect("seed save");
+        state
+            .store
+            .save_score(&transaction, &response)
+            .await
+            .expect("seed save");
     }
 
     #[tokio::test]
     async fn health_model_and_demo_cases_work() {
-        let (_state, app) = test_app();
+        let (_state, app) = test_app().await;
 
         let (status, _, body) = send(&app, Method::GET, "/api/health", None).await;
         assert_eq!(status, StatusCode::OK);
@@ -852,7 +861,7 @@ mod tests {
 
     #[tokio::test]
     async fn score_persists_records_broadcasts_and_updates_stats() {
-        let (state, app) = test_app();
+        let (state, app) = test_app().await;
         let mut receiver = state.events.subscribe();
 
         let takeover = json!({
@@ -925,7 +934,7 @@ mod tests {
 
     #[tokio::test]
     async fn score_rejects_invalid_payloads() {
-        let (_state, app) = test_app();
+        let (_state, app) = test_app().await;
 
         let mut payload = manual_payload("bad-hour", 50.0, 24, "online");
         payload["hour"] = json!(24);
@@ -946,7 +955,7 @@ mod tests {
 
     #[tokio::test]
     async fn stateful_velocity_accumulates_and_enriches_scores() {
-        let (state, app) = test_app();
+        let (state, app) = test_app().await;
         let mut scores = Vec::new();
         for index in 0..5 {
             let (status, _, body) = send(
@@ -988,7 +997,7 @@ mod tests {
 
     #[tokio::test]
     async fn manual_velocity_fields_override_the_window() {
-        let (state, app) = test_app();
+        let (state, app) = test_app().await;
         // Put history in the window for this account first.
         let (status, _, _) = send(
             &app,
@@ -1023,11 +1032,11 @@ mod tests {
 
     #[tokio::test]
     async fn transaction_history_filters_paginates_and_validates() {
-        let (state, app) = test_app();
-        seed_record(&state, "seed-1", Decision::Approve, 0.001, 1_000);
-        seed_record(&state, "seed-2", Decision::Review, 0.4, 2_000);
-        seed_record(&state, "seed-3", Decision::Review, 0.5, 3_000);
-        seed_record(&state, "seed-4", Decision::Decline, 0.999, 4_000);
+        let (state, app) = test_app().await;
+        seed_record(&state, "seed-1", Decision::Approve, 0.001, 1_000).await;
+        seed_record(&state, "seed-2", Decision::Review, 0.4, 2_000).await;
+        seed_record(&state, "seed-3", Decision::Review, 0.5, 3_000).await;
+        seed_record(&state, "seed-4", Decision::Decline, 0.999, 4_000).await;
 
         let (status, _, body) = send(
             &app,
@@ -1071,10 +1080,10 @@ mod tests {
 
     #[tokio::test]
     async fn analyst_resolution_updates_status_and_feedback_kpis() {
-        let (state, app) = test_app();
-        seed_record(&state, "tx-approve", Decision::Approve, 0.01, 1_000);
-        seed_record(&state, "tx-review-a", Decision::Review, 0.4, 2_000);
-        seed_record(&state, "tx-review-b", Decision::Review, 0.6, 3_000);
+        let (state, app) = test_app().await;
+        seed_record(&state, "tx-approve", Decision::Approve, 0.01, 1_000).await;
+        seed_record(&state, "tx-review-a", Decision::Review, 0.4, 2_000).await;
+        seed_record(&state, "tx-review-b", Decision::Review, 0.6, 3_000).await;
 
         let (status, _, body) = send(
             &app,
@@ -1144,7 +1153,7 @@ mod tests {
 
     #[tokio::test]
     async fn simulate_burst_scores_stateful_sequences_and_persists() {
-        let (state, app) = test_app();
+        let (state, app) = test_app().await;
 
         let (status, _, body) = send(
             &app,
@@ -1199,7 +1208,7 @@ mod tests {
 
     #[tokio::test]
     async fn simulator_start_and_stop_control_the_background_task() {
-        let (_state, app) = test_app();
+        let (_state, app) = test_app().await;
 
         let (status, _, body) = send(
             &app,
@@ -1241,7 +1250,7 @@ mod tests {
 
     #[tokio::test]
     async fn stream_endpoint_serves_server_sent_events() {
-        let (_state, app) = test_app();
+        let (_state, app) = test_app().await;
         let response = app
             .clone()
             .oneshot(
@@ -1269,7 +1278,7 @@ mod tests {
 
     #[tokio::test]
     async fn missing_static_assets_return_404_while_routes_serve_the_shell() {
-        let (_state, app) = test_app();
+        let (_state, app) = test_app().await;
 
         for uri in [
             "/styles/missing.css",
