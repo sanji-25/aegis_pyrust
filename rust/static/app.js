@@ -651,8 +651,11 @@ function selectCase(caseId, options = {}) {
   if (options.scroll) revealInspectorOnNarrow();
 }
 
+let historyRequest = 0;
 async function loadHistory(selectId) {
+  const request = ++historyRequest;
   const response = await api(`/api/transactions?limit=${HISTORY_LIMIT}`);
+  if (request !== historyRequest) return;
   const items = Array.isArray(response && response.items) ? response.items : [];
   state.historyTotal = Number(response && response.total) || items.length;
   state.cases = items.map(historyToCase);
@@ -997,8 +1000,11 @@ function renderFailure(error) {
 
 /* Data loading ------------------------------------------------------------ */
 
+let statsRequest = 0;
 async function refreshStats() {
+  const request = ++statsRequest;
   const stats = await api("/api/stats");
+  if (request !== statsRequest) return;
   state.stats = stats;
   renderKpis(stats);
   renderActivity(stats.recent);
